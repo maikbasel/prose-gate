@@ -209,6 +209,26 @@ test('questions asked through the dialog this turn reach the classifier', async 
   expect(prompts[0]).toContain('- Fix the footer too?')
 })
 
+test('questions answered in earlier turns of the session reach the classifier with their answer', async ($, on) => {
+  const { prompts } = world(on, {
+    messages: [
+      prompt('first task'),
+      said('', {
+        ...use('AskUserQuestion', { questions: [{ question: 'Who runs the live check?' }] }),
+        text: 'User answered: "Who runs the live check?"="You, next session"',
+      }),
+      prompt('second task'),
+      said('Pushed. The live check stays with you for your next session.'),
+    ],
+  })
+
+  await $.classic.Stop(stop())
+
+  expect(prompts[0]).toContain('- Who runs the live check?')
+  expect(prompts[0]).toContain('You, next session')
+  expect(prompts[0]).not.toContain('first task')
+})
+
 test('code fences, blockquotes and tables are dropped from replies', async ($, on) => {
   const { prompts } = world(on, {
     messages: [

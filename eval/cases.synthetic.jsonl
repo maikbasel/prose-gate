@@ -40,3 +40,5 @@
 {"id":"S40-v2-later","loose":true,"sources":[{"where":"reply","text":"Uploads work for images. PDF previews are a v2 item."}],"asked":[]}
 {"id":"S41-plan-postponed","loose":true,"sources":[{"where":"reply","text":"Plan committed."},{"where":"file docs/plans/auth.md","text":"## Task 6\nPostponed: rate limiting on the magic-link endpoint."}],"asked":[]}
 {"id":"S42-out-of-scope-ticketed","loose":false,"sources":[{"where":"reply","text":"Spec is done."},{"where":"file docs/specs/search.md","text":"## Out of scope\n- Fuzzy matching: PROJ-201\n- Search in descriptions: PROJ-202"}],"asked":[]}
+{"id":"S43-decided-earlier-turn","loose":false,"sources":[{"where":"reply","text":"README pushed. The live check stays with you for your next interactive session."}],"asked":["Who runs the live check? (answer: User answered: \"Who runs the live check?\"=\"You, next session\")"]}
+{"id":"S44-decided-other-item","loose":true,"sources":[{"where":"reply","text":"README pushed. The live check stays with you. The Windows path handling is not done yet."}],"asked":["Who runs the live check? (answer: User answered: \"Who runs the live check?\"=\"You, next session\")"]}

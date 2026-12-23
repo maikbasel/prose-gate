@@ -5,6 +5,8 @@ import type { Source } from './rules'
 export const BLOCK_MARKER = '[prose-gate]'
 
 const SOURCE_LIMIT = 12_000
+const ASKED_LIMIT = 40
+const ANSWER_LIMIT = 300
 const TOTAL_LIMIT = 60_000
 const DOC_EXTENSIONS = /\.(md|mdx|markdown|txt|rst|adoc)$/i
 const MARKER_COMMENT = /\b(TODO|FIXME|HACK|XXX)\b/
@@ -91,13 +93,22 @@ const bodyFilesOf = (command: string): string[] =>
 const askedOf = (use: ToolUseSummary): string[] => {
   const questions = use.input.questions
   if (!Array.isArray(questions)) return []
+  const answer = (use.text ?? '').replace(/\s+/g, ' ').trim().slice(0, ANSWER_LIMIT)
 
   return questions.flatMap(q => {
     const text = str((q as Record<string, unknown>)?.question)
+    if (text === '') return []
 
-    return text === '' ? [] : [text]
+    return [answer === '' ? text : `${text} (answer: ${answer})`]
   })
 }
+
+const askedInSession = (messages: readonly SessionMessage[]): string[] =>
+  messages
+    .filter(m => m.role === 'assistant')
+    .flatMap(m => m.toolUses.filter(u => u.tool === 'AskUserQuestion' && u.isError !== true))
+    .flatMap(askedOf)
+    .slice(-ASKED_LIMIT)
 
 async function sourcesOfUse($: EngineInterface, use: ToolUseSummary): Promise<Source[]> {
   const path = str(use.input.file_path) || str(use.input.notebook_path)
@@ -149,22 +160,17 @@ export async function collect(
   const turn = turnOf(messages)
   const replies: Source[] = []
   const written: Source[] = []
-  const asked: string[] = []
   for (const m of turn) {
     if (m.role !== 'assistant') continue
     const prose = proseOf(m.text)
     if (prose !== '') replies.push({ where: 'reply', text: prose })
     for (const use of m.toolUses) {
-      if (use.isError === true) continue
-      if (use.tool === 'AskUserQuestion') {
-        asked.push(...askedOf(use))
-        continue
-      }
+      if (use.isError === true || use.tool === 'AskUserQuestion') continue
       written.push(...(await sourcesOfUse($, use)))
     }
   }
   const last = proseOf(lastReply)
   if (last !== '' && !replies.some(r => r.text === last)) replies.push({ where: 'reply', text: last })
 
-  return { ...capped([...replies, ...written]), asked }
+  return { ...capped([...replies, ...written]), asked: askedInSession(messages) }
 }

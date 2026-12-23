@@ -12,7 +12,7 @@ List every item that is one of:
 
 Never list these:
 - An item with a tracker reference in the same sentence or bullet: an issue or ticket id (#81, ABC-123, proj-1mt.12, app-os5, a bead id) or an issue link. "Tracked in X" or "stays open in X" counts.
-- A question already asked through the question dialog (listed below), or one the text says is already answered.
+- An item the user already decided through the question dialog in this session (listed below with the answers), or one the text says is already answered or agreed with the user.
 - A caveat about finished work that needs no action, a rhetorical question the text answers itself, or someone else's quoted words.
 - A step the user must do themselves, written as plain instructions (commands to run, settings to change), including "tell me when done".
 - Facts about the user's own systems that the task did not cover, given as information.
@@ -78,5 +78,5 @@ export const sourcesBlock = (sources: readonly Source[], asked: readonly string[
     .map(s => `<source where="${escapeAttr(s.where)}">\n${s.text}\n</source>`)
     .join('\n\n')
 
-  return `\n\nQuestions already asked through the question dialog:\n${askedBlock}\n\n${body}`
+  return `\n\nQuestions already asked through the question dialog in this session, with the user's answers:\n${askedBlock}\n\n${body}`
 }

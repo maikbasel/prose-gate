@@ -1,6 +1,6 @@
 {
   "name": "prose-gate",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Blocks a turn from ending while anything it wrote leaves unfinished work, deferred work or open questions you were never asked about.",
   "license": "MIT",
   "repository": "https://github.com/maikbasel/prose-gate",

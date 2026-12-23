@@ -29,7 +29,7 @@ Claude often ends a turn with "Follow-ups: …", an "Open questions" section in 
    - Markdown files written or edited (`.md`, `.mdx`, `.txt`, `.rst`, `.adoc`): specs, plans, docs
    - `TODO`, `FIXME`, `HACK` and `XXX` lines in code that was written
    - `gh pr|issue create|edit|comment|review` and `git commit` commands, plus any `--body-file` or `-F` file they name
-   - questions already asked through AskUserQuestion this turn
+   - questions you answered through AskUserQuestion anywhere in the session, with your answers
 3. Haiku lists every unfinished item, deferred item and open question.
 4. If the list is empty, the turn ends. Otherwise the stop is blocked, a line in the transcript names each item, and Claude is told to ask you about each one with AskUserQuestion.
 
@@ -69,7 +69,7 @@ prose-gate needs no setup. It runs at the end of every turn in every project.
 Never counted:
 
 - An item with a tracker id in the same sentence or bullet: `#81`, `ABC-123`, `proj-1mt.12`, or an issue link.
-- A question already asked through AskUserQuestion.
+- An item you already decided through AskUserQuestion earlier in the session.
 - Plain instructions for a step only you can do, such as a command to run.
 - Caveats on finished work, rhetorical questions, and quoted words of other people.
 - CI checks still running on a pushed PR.
@@ -94,7 +94,7 @@ Never counted:
 
 | Case set | Cases | Precision | Recall |
 |---|---|---|---|
-| Synthetic (`eval/cases.synthetic.jsonl`) | 42 | 100% | 100% |
+| Synthetic (`eval/cases.synthetic.jsonl`) | 44 | 100% | 100% |
 | Real turns from the author's sessions (kept private) | 68 | 95.0% | 97.4% |
 
 Each figure comes from one run per case, so expect some spread between runs.
