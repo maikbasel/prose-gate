@@ -1,7 +1,13 @@
 {
   "name": "prose-gate",
-  "owner": { "name": "Maik Basel" },
+  "owner": {
+    "name": "Maik Basel"
+  },
   "plugins": [
-    { "name": "prose-gate", "source": "./", "description": "Blocks a turn from ending while the final reply leaves unfinished work or open questions in prose that the user was never asked about." }
+    {
+      "name": "prose-gate",
+      "source": "./",
+      "description": "Blocks a turn from ending while anything it wrote leaves unfinished work, deferred work or open questions you were never asked about."
+    }
   ]
 }

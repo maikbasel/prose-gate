@@ -1,88 +1,27 @@
+import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
+
+import { BLOCK_MARKER, collect } from './collect'
+import { type LooseItem, parseItems, RULES, SCHEMA, type Source, sourcesBlock } from './rules'
+
+type Verdict = { isChecked: true; items: LooseItem[] } | { isChecked: false; reason: string }
 
 const CLASSIFIER_MODEL = 'haiku'
 const CLASSIFIER_TIMEOUT_MS = 20_000
-const CLASSIFIER_MAX_TOKENS = 1024
+const CLASSIFIER_MAX_TOKENS = 2048
 const MAX_BLOCKS_PER_PROMPT = 2
-const MIN_REPLY_CHARS = 40
-const ASKED_QUESTION_LIMIT = 40
+const MIN_TEXT_CHARS = 40
+const COMMAND = 'prose-gate'
 
-type LooseItem = { kind: 'unfinished' | 'question'; text: string }
+const isOff = atom({ plugin: 'prose-gate', key: 'isOff' } as const, false)
+const blocks = atom({ plugin: 'prose-gate', key: 'blocks' } as const, 0)
 
-const RULES = `You audit the final reply an AI coding agent wrote before ending its turn.
 
-List every item in the reply that is either:
-- "unfinished": work the reply admits is not done, skipped, deferred, left as a follow-up, a TODO, a known bug or failure it did not fix, or a "next step" for later.
-- "question": a question or decision the reply puts to the user in prose, including offers such as "Should I ...?" or "Want me to ...?", and choices the user must make.
-
-Leave an item out when any of these hold:
-- It carries a tracker reference next to it: an issue or ticket id (for example #81, ABC-123, proj-1mt.12) or a link to an issue.
-- It matches one of the questions already asked through the question dialog (listed below).
-- It is a caveat about finished work that needs no action, a rhetorical question, or a quote of someone else's words.
-- It describes what the user must do outside the agent's reach and the reply says so plainly (for example "run this command yourself").
-
-Answer with JSON only, exactly this shape:
-{"items":[{"kind":"unfinished","text":"<one short line>"}]}
-An empty list means nothing is loose: {"items":[]}`
-
-const SCHEMA = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['items'],
-  properties: {
-    items: {
-      type: 'array',
-      items: {
-        type: 'object',
-        additionalProperties: false,
-        required: ['kind', 'text'],
-        properties: {
-          kind: { type: 'string', enum: ['unfinished', 'question'] },
-          text: { type: 'string' },
-        },
-      },
-    },
-  },
-} as const
-
-type Verdict =
-  | { isChecked: true; items: LooseItem[] }
-  | { isChecked: false; reason: string }
-
-const isLooseItem = (value: unknown): value is LooseItem => {
-  if (typeof value !== 'object' || value === null) return false
-  const item = value as Record<string, unknown>
-
-  return (
-    (item.kind === 'unfinished' || item.kind === 'question') &&
-    typeof item.text === 'string' &&
-    item.text.trim().length > 0
-  )
-}
-
-const parseItems = (text: string): LooseItem[] | undefined => {
-  const start = text.indexOf('{')
-  const end = text.lastIndexOf('}')
-  if (start === -1 || end <= start) return undefined
-  try {
-    const parsed: unknown = JSON.parse(text.slice(start, end + 1))
-    if (typeof parsed !== 'object' || parsed === null) return undefined
-    const items = (parsed as { items?: unknown }).items
-    if (!Array.isArray(items)) return undefined
-
-    return items.filter(isLooseItem)
-  } catch {
-    return undefined
-  }
-}
-
-const classify = async (
+async function classify(
   $: EngineInterface,
-  reply: string,
+  sources: readonly Source[],
   asked: readonly string[],
-): Promise<Verdict> => {
-  const askedBlock =
-    asked.length === 0 ? '(none)' : asked.map(q => `- ${q}`).join('\n')
+): Promise<Verdict> {
   const result = await $.model.complete({
     model: CLASSIFIER_MODEL,
     maxTokens: CLASSIFIER_MAX_TOKENS,
@@ -90,80 +29,96 @@ const classify = async (
     schema: SCHEMA,
     prompt: [
       { text: RULES, cache: true },
-      {
-        text: `Questions already asked through the question dialog:\n${askedBlock}\n\nThe reply:\n<reply>\n${reply}\n</reply>`,
-      },
+      { text: sourcesBlock(sources, asked) },
     ],
   })
   if (!result.isAnswered) return { isChecked: false, reason: result.reason }
   const items = parseItems(result.text)
-  if (items === undefined) return { isChecked: false, reason: 'unreadable verdict' }
 
-  return { isChecked: true, items }
+  return items === undefined
+    ? { isChecked: false, reason: 'unreadable verdict' }
+    : { isChecked: true, items }
 }
 
-export const blockReason = (items: readonly LooseItem[]): string => {
-  const lines = items.map(i => `- [${i.kind}] ${i.text}`).join('\n')
+const listOf = (items: readonly LooseItem[]): string =>
+  items.map(i => `- [${i.kind}] ${i.text} (${i.where})`).join('\n')
 
-  return `prose-gate: the reply leaves ${items.length} item(s) in prose that the user was never asked about:
-${lines}
+export const blockReason = (items: readonly LooseItem[]): string =>
+  `${BLOCK_MARKER} This turn leaves ${items.length} item(s) in text that the user was never asked about:
+${listOf(items)}
 
-Ask the user about every item with the AskUserQuestion tool before ending the turn. For unfinished work offer: track it (create a ticket in this project's tracker and quote its id), do it now, or drop it. For a question, ask it directly. Do not end the turn with these items only in text.`
-}
+Before ending the turn, ask the user about every item with the AskUserQuestion tool:
+- unfinished: offer "track it" (create a ticket in this project's tracker and quote its id), "do it now", or "drop it".
+- question: ask it directly, with your recommendation as the first option, labelled "(Recommended)".
+After the answers, update every file, PR or commit text above so each item carries its ticket id or is gone.`
 
-const questionsOf = (input: unknown): string[] => {
-  if (typeof input !== 'object' || input === null) return []
-  const questions = (input as { questions?: unknown }).questions
-  if (!Array.isArray(questions)) return []
+async function isGateOff($: EngineInterface): Promise<boolean> {
+  if ((await $.env.get('PROSE_GATE'))?.toLowerCase() === 'off') return true
+  if ((await $.env.get('CLAUDE_CODE_ENTRYPOINT'))?.startsWith('sdk')) return true
 
-  return questions.flatMap(q =>
-    typeof q === 'object' && q !== null && typeof (q as { question?: unknown }).question === 'string'
-      ? [(q as { question: string }).question]
-      : [],
-  )
+  return read($, isOff)
 }
 
 export const register: Register = on => {
-  let asked: string[] = []
-  let blocks = 0
-
-  on('prompt.submit', ($, e, next) => {
-    asked = []
-    blocks = 0
+  on('session.start', async ($, e, next) => {
+    await $.command.register({
+      name: COMMAND,
+      description: 'Turn the prose gate on or off for this session, or show its state',
+      argumentHint: 'on | off | status',
+    })
 
     return next(e)
   })
 
-  on('tool.call', { tool: 'AskUserQuestion' }, async ($, e, next) => {
-    const ran = await next(e)
-    if (ran.deny === undefined && e.agentId === undefined) {
-      asked = [...asked, ...questionsOf(e)].slice(-ASKED_QUESTION_LIMIT)
-    }
+  on('command.run', { command: COMMAND }, async ($, e) => {
+    const arg = e.args.trim().toLowerCase()
+    if (arg === 'off' || arg === 'on') {
+      await update($, isOff, () => arg === 'off')
 
-    return ran
+      return { text: `prose-gate is ${arg} for this session.` }
+    }
+    if (arg !== '' && arg !== 'status') return { text: `prose-gate: unknown argument "${arg}". Use on, off or status.` }
+    const isEnvOff = (await $.env.get('PROSE_GATE'))?.toLowerCase() === 'off'
+
+    return {
+      text: isEnvOff
+        ? 'prose-gate is off: PROSE_GATE=off is set.'
+        : `prose-gate is ${(await read($, isOff)) ? 'off' : 'on'} for this session.`,
+    }
+  })
+
+  on('prompt.submit', async ($, e, next) => {
+    await update($, blocks, () => 0)
+
+    return next(e)
   })
 
   on('classic.Stop', async ($, e, next) => {
     const below = await next(e)
     if (below.block !== undefined) return below
+    if ((e.background_tasks?.length ?? 0) > 0 || (e.session_crons?.length ?? 0) > 0) return below
+    if (await isGateOff($)) return below
+    if ((await read($, blocks)) >= MAX_BLOCKS_PER_PROMPT) return below
 
-    const reply = e.last_assistant_message?.trim() ?? ''
-    if (reply.length < MIN_REPLY_CHARS || blocks >= MAX_BLOCKS_PER_PROMPT) return below
+    const turn = await collect($, await $.session.messages(), e.last_assistant_message ?? '')
+    const size = turn.sources.reduce((n, s) => n + s.text.length, 0)
+    if (size < MIN_TEXT_CHARS) return below
 
-    const verdict = await classify($, reply, asked)
+    const verdict = await classify($, turn.sources, turn.asked)
     if (!verdict.isChecked) {
-      $.ui.toast(`prose-gate: reply not checked (${verdict.reason})`)
+      $.ui.toast(`prose-gate: turn not checked (${verdict.reason})`)
 
       return below
     }
+    if (turn.isTruncated) $.ui.toast('prose-gate: the turn was long; only its first 60,000 characters were checked')
     if (verdict.items.length === 0) return below
 
-    blocks += 1
-    $.ui.status(`prose-gate: ${verdict.items.length} loose item(s), asking`)
+    await update($, blocks, n => n + 1)
+    $.ui.log(`prose-gate held the turn open for ${verdict.items.length} item(s):\n${listOf(verdict.items)}`)
 
     return { ...below, block: blockReason(verdict.items) }
   }).catch(($, e, next) => {
-    $.ui.toast('prose-gate: the check failed; reply not checked')
+    $.ui.toast('prose-gate: the check failed; turn not checked')
 
     return next(e)
   })
