@@ -1,0 +1,7 @@
+{
+  "name": "prose-gate",
+  "version": "0.1.0",
+  "description": "Blocks a turn from ending while the final reply leaves unfinished work or open questions in prose that the user was never asked about.",
+  "license": "MIT",
+  "repository": "https://github.com/maikbasel/prose-gate"
+}

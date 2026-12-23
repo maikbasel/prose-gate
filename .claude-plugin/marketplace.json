@@ -1,0 +1,7 @@
+{
+  "name": "prose-gate",
+  "owner": { "name": "Maik Basel" },
+  "plugins": [
+    { "name": "prose-gate", "source": "./", "description": "Blocks a turn from ending while the final reply leaves unfinished work or open questions in prose that the user was never asked about." }
+  ]
+}
